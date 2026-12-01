@@ -30,11 +30,33 @@ const catalogPort = Number(process.env.CATALOG_PORT || boardPort + 2);
 const archivePort = Number(process.env.ARCHIVE_PORT || boardPort + 3);
 const uploadPort = Number(process.env.UPLOAD_PORT || boardPort + 4);
 const host = process.env.HOST || '127.0.0.1';
+function publicUrl(name) {
+  const value = process.env[name]?.trim();
+  if (!value) return null;
+  const relative = value.startsWith('/') && !value.startsWith('//');
+  const parsed = new URL(value, 'http://localhost');
+  if ((!relative && !/^https?:\/\//i.test(value))
+    || (relative && parsed.origin !== 'http://localhost')
+    || !['http:', 'https:'].includes(parsed.protocol)
+    || parsed.username || parsed.password || parsed.search || parsed.hash)
+    throw new Error(`${name} must be an HTTP(S) URL or absolute path without query or fragment`);
+  return value;
+}
+const publicBoardUrl = publicUrl('PUBLIC_BOARD_URL');
+const publicJudgeUrl = publicUrl('PUBLIC_JUDGE_URL');
 const downloadTtlMs = Number(process.env.DOWNLOAD_TTL_MS || 60_000);
 const dbPath = resolve(process.env.DB_PATH || join(projectDir, 'data', 'challenge.sqlite'));
 mkdirSync(dirname(dbPath), { recursive: true });
 const db = new DatabaseSync(dbPath);
 db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
+// Only fixed challenge data belongs in the deliberately injectable database.
+// Participant accounts, comments, and scores remain in the persistent database.
+const searchDb = new DatabaseSync(':memory:');
+searchDb.exec(`
+  CREATE TABLE search_index (probe TEXT PRIMARY KEY, glyph TEXT NOT NULL);
+  CREATE TABLE archive_tokens (item_id INTEGER PRIMARY KEY, label TEXT NOT NULL,
+    ciphertext TEXT NOT NULL);
+`);
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -67,15 +89,6 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS judge_roles (
     user_id INTEGER PRIMARY KEY REFERENCES users(id),
     role TEXT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS search_index (
-    probe TEXT PRIMARY KEY,
-    glyph TEXT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS archive_tokens (
-    item_id INTEGER PRIMARY KEY,
-    label TEXT NOT NULL,
-    ciphertext TEXT NOT NULL
   );
 `);
 // Older builds stored live credentials and XSS results in the injectable DB.
@@ -120,8 +133,8 @@ if (!db.prepare('SELECT id FROM posts WHERE id=1').get()) {
 }
 db.prepare('UPDATE posts SET body=? WHERE id=1').run(
   '관리자 전용 검수 글입니다. 사진 카탈로그의 출처를 확인한 뒤 내부 보관 기록에서 첨부파일 발급 경로를 찾으세요.');
-db.prepare('INSERT OR IGNORE INTO search_index(probe,glyph) VALUES(?,?)').run('welcome', 'W');
-db.prepare('INSERT OR REPLACE INTO archive_tokens(item_id,label,ciphertext) VALUES(1,?,?)')
+searchDb.prepare('INSERT OR IGNORE INTO search_index(probe,glyph) VALUES(?,?)').run('welcome', 'W');
+searchDb.prepare('INSERT OR REPLACE INTO archive_tokens(item_id,label,ciphertext) VALUES(1,?,?)')
   .run('legacy archive marker', flags.sqli);
 const moderatorName = '__review_bot__';
 if (!db.prepare('SELECT id FROM users WHERE username=?').get(moderatorName)) {
@@ -141,7 +154,6 @@ const archiveReader = systemUser('__archive_reader__', 'archive_reader');
 const csrfReviewer = systemUser('__csrf_reviewer__', 'csrf_reviewer');
 
 const signingKey = randomBytes(32);
-const botAccessKey = token();
 const archiveAccessKey = token();
 const photoLinkPath = `/api/assets/${token()}/link`;
 const catalogBase = `http://127.0.0.1:${catalogPort}`;
@@ -151,6 +163,9 @@ const botUser = db.prepare('SELECT * FROM users WHERE username=?').get(moderator
 const sessions = new Map();
 const postViewGrants = new Set();
 const inboxMessages = new Map();
+const moderationTickets = new Map();
+const moderationSessionByComment = new Map();
+const moderationOwnerBySid = new Map();
 let nextInboxId = 1;
 function deliverInbox(userId, content) {
   const messages = inboxMessages.get(userId) || [];
@@ -200,6 +215,15 @@ function activeSession(req, res) {
   if (!s || !s.active) { fail(res, 401, '로그인이 필요합니다.'); return null; }
   return s;
 }
+function participantSession(req, res) {
+  const s = activeSession(req, res);
+  if (!s) return null;
+  if (s.role !== 'user' || s.staff) {
+    fail(res, 403, '참가자 계정으로 로그인하세요.');
+    return null;
+  }
+  return s;
+}
 function publicUser(s) {
   return { username: s.username, user_id: s.public_id, role: s.role };
 }
@@ -237,7 +261,12 @@ function staticFile(res, file) {
   createReadStream(file).pipe(res);
 }
 
-let botQueue = Promise.resolve();
+const MAX_MODERATION_WORKERS = 3;
+const MAX_MODERATION_JOBS = 64;
+const MAX_MODERATION_JOBS_PER_OWNER = 2;
+const moderationQueue = [];
+const moderationJobsByOwner = new Map();
+let activeModerations = 0;
 const chromePath = process.env.CHROME_PATH || (process.platform === 'win32'
   ? ['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
       'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'].find(existsSync)
@@ -247,34 +276,65 @@ const sideArchive = createSideArchive({ flags, projectDir, db, activeSession,
 const uploadCsrf = createUploadCsrf({ flags, db, boardPort, uploadPort, chromePath,
   reviewerUserId: csrfReviewer.id, setSession, activeSession, cookieSession,
   json, fail, token, inboxMessages, deliverInbox, bodyJson });
-function queueModeration(postId) {
+async function moderateComment(commentId) {
+  const profile = mkdtempSync(join(tmpdir(), 'oops-bot-'));
+  const ticket = token();
+  moderationTickets.set(ticket, commentId);
+  const url = `http://127.0.0.1:${boardPort}/internal/moderate?token=${ticket}&comment=${commentId}`;
+  try {
+    await new Promise((resolvePromise, reject) => {
+      const proc = spawn(chromePath, ['--headless=new', '--no-first-run', '--no-default-browser-check',
+        '--disable-gpu', '--disable-dev-shm-usage', '--disable-background-networking',
+        '--virtual-time-budget=6000', '--dump-dom', `--user-data-dir=${profile}`, url],
+        { stdio: 'ignore', windowsHide: true });
+      const timeout = setTimeout(() => { proc.kill(); reject(new Error('bot timeout')); }, 20_000);
+      proc.on('error', error => { clearTimeout(timeout); reject(error); });
+      proc.on('exit', () => { clearTimeout(timeout); resolvePromise(); });
+    });
+  } catch (error) {
+    console.error(`moderation bot failed: ${error.message}`);
+  } finally {
+    moderationTickets.delete(ticket);
+    const sid = moderationSessionByComment.get(commentId);
+    if (sid) {
+      sessions.delete(sid);
+      moderationOwnerBySid.delete(sid);
+      moderationSessionByComment.delete(commentId);
+    }
+    rmSync(profile, { recursive: true, force: true });
+  }
+}
+function pumpModeration() {
+  while (activeModerations < MAX_MODERATION_WORKERS && moderationQueue.length) {
+    const { commentId, ownerId } = moderationQueue.shift();
+    activeModerations++;
+    moderateComment(commentId).catch(error =>
+      console.error(`moderation queue failed: ${error.message}`)).finally(() => {
+      activeModerations--;
+      const remaining = (moderationJobsByOwner.get(ownerId) || 1) - 1;
+      if (remaining) moderationJobsByOwner.set(ownerId, remaining);
+      else moderationJobsByOwner.delete(ownerId);
+      pumpModeration();
+    });
+  }
+}
+function queueModeration(commentId, ownerId) {
   if (process.env.BOT_ENABLED === '0' || !chromePath) return;
-  botQueue = botQueue.then(async () => {
-    const profile = mkdtempSync(join(tmpdir(), 'oops-bot-'));
-    const url = `http://127.0.0.1:${boardPort}/internal/moderate?token=${botAccessKey}&post=${postId}`;
-    try {
-      await new Promise((resolvePromise, reject) => {
-        const proc = spawn(chromePath, ['--headless=new', '--no-first-run', '--no-default-browser-check',
-          '--disable-gpu', '--disable-dev-shm-usage', '--disable-background-networking',
-          '--virtual-time-budget=6000', '--dump-dom', `--user-data-dir=${profile}`, url],
-          { stdio: 'ignore', windowsHide: true });
-        const timeout = setTimeout(() => { proc.kill(); reject(new Error('bot timeout')); }, 20_000);
-        proc.on('error', error => { clearTimeout(timeout); reject(error); });
-        proc.on('exit', () => { clearTimeout(timeout); resolvePromise(); });
-      });
-    } catch (error) {
-      console.error(`moderation bot failed: ${error.message}`);
-    } finally { rmSync(profile, { recursive: true, force: true }); }
-  }).catch(error => console.error(`moderation queue failed: ${error.message}`));
+  moderationJobsByOwner.set(ownerId, (moderationJobsByOwner.get(ownerId) || 0) + 1);
+  moderationQueue.push({ commentId, ownerId });
+  pumpModeration();
 }
 
 async function board(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const path = url.pathname;
   if (await sideArchive.handle(req, res, url)) return;
+  if (req.method === 'POST' && ['/api/upload', '/api/reviewer/visit'].includes(path)
+    && !participantSession(req, res)) return;
   if (await uploadCsrf.handleBoard(req, res, url)) return;
   if (path === '/api/config' && req.method === 'GET')
-    return json(res, 200, { success: true, judge_origin: `${url.protocol}//${url.hostname}:${judgePort}` });
+    return json(res, 200, { success: true,
+      judge_origin: publicJudgeUrl || `${url.protocol}//${url.hostname}:${judgePort}` });
   if (path === '/api/signup' && req.method === 'POST') {
     const b = await bodyJson(req);
     const username = String(b.username || '').trim();
@@ -316,7 +376,11 @@ async function board(req, res) {
   }
   if (path === '/api/logout' && req.method === 'POST') {
     const s = cookieSession(req);
-    if (s) { sessions.delete(s.session_id); postViewGrants.delete(s.session_id); }
+    if (s) {
+      sessions.delete(s.session_id);
+      postViewGrants.delete(s.session_id);
+      moderationOwnerBySid.delete(s.session_id);
+    }
     res.setHeader('Set-Cookie', 'oops_session=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/');
     return json(res, 200, { success: true });
   }
@@ -325,13 +389,13 @@ async function board(req, res) {
     return json(res, 200, { success: true, user: publicUser(s) });
   }
   if (path === '/api/posts' && req.method === 'GET') {
-    const s = activeSession(req, res); if (!s) return;
+    const s = participantSession(req, res); if (!s) return;
     const posts = db.prepare('SELECT id,title,admin_only FROM posts ORDER BY id ASC').all();
     return json(res, 200, { success: true, posts });
   }
   const postMatch = /^\/api\/posts\/(\d+)$/.exec(path);
   if (postMatch && req.method === 'GET') {
-    const s = activeSession(req, res); if (!s) return;
+    const s = participantSession(req, res); if (!s) return;
     const post = db.prepare('SELECT * FROM posts WHERE id=?').get(Number(postMatch[1]));
     if (!post) return fail(res, 404, '게시글이 없습니다.');
     // Deliberate authorization flaw: the post lookup trusts the caller's
@@ -343,7 +407,8 @@ async function board(req, res) {
     const bypassed = post.admin_only && !s.staff && claimedId === '000';
     if (bypassed) postViewGrants.add(s.session_id);
     const comments = db.prepare(`SELECT c.id,c.content,c.created_at,u.username AS author
-      FROM comments c JOIN users u ON u.id=c.user_id WHERE c.post_id=? ORDER BY c.id`).all(post.id);
+      FROM comments c JOIN users u ON u.id=c.user_id
+      WHERE c.post_id=? AND c.user_id=? ORDER BY c.id`).all(post.id, s.user_id);
     return json(res, 200, { result: bypassed ? -1 : 1, post: { id: post.id, title: post.title,
       body: post.body, admin_only: !!post.admin_only,
       download_link_endpoint: null,
@@ -353,7 +418,7 @@ async function board(req, res) {
   }
   const commentMatch = /^\/api\/posts\/(\d+)\/comments$/.exec(path);
   if (commentMatch && req.method === 'POST') {
-    const s = activeSession(req, res); if (!s) return;
+    const s = participantSession(req, res); if (!s) return;
     const post = db.prepare('SELECT id,admin_only FROM posts WHERE id=?').get(Number(commentMatch[1]));
     if (!post) return fail(res, 404, '게시글이 없습니다.');
     if (post.admin_only && !s.staff)
@@ -364,26 +429,32 @@ async function board(req, res) {
     // Deliberately incomplete blacklist: a details/toggle event still executes.
     if (/<\s*(?:script|iframe|svg)\b|on(?:error|load)\s*=|javascript\s*:|alert\s*\(/i.test(content))
       return fail(res, 400, '레거시 필터에서 금지된 구문입니다.');
+    if (chromePath && process.env.BOT_ENABLED !== '0'
+      && activeModerations + moderationQueue.length >= MAX_MODERATION_JOBS)
+      return fail(res, 429, '검수 대기열이 가득 찼습니다. 잠시 후 다시 시도하세요.');
+    if (chromePath && process.env.BOT_ENABLED !== '0'
+      && (moderationJobsByOwner.get(s.user_id) || 0) >= MAX_MODERATION_JOBS_PER_OWNER)
+      return fail(res, 429, '계정당 검수 대기 작업은 2건까지입니다. 잠시 후 다시 시도하세요.');
     const result = db.prepare('INSERT INTO comments(post_id,user_id,content,created_at) VALUES(?,?,?,?)')
       .run(post.id, s.user_id, content, Date.now());
-    queueModeration(post.id);
+    queueModeration(Number(result.lastInsertRowid), s.user_id);
     return json(res, 201, { success: true, comment_id: Number(result.lastInsertRowid),
       moderation: chromePath && process.env.BOT_ENABLED !== '0' ? 'queued' : 'unavailable' });
   }
   if (path === '/api/search' && req.method === 'GET') {
-    const s = activeSession(req, res); if (!s) return;
+    const s = participantSession(req, res); if (!s) return;
     const q = url.searchParams.get('q') || '';
     if (q.length > 1200) return fail(res, 400, '검색어가 너무 깁니다.');
     try {
       // Deliberate SQL injection: only one returned character is shown by the legacy preview.
-      const row = db.prepare(`SELECT glyph FROM search_index WHERE probe = '${q}' LIMIT 1`).get();
+      const row = searchDb.prepare(`SELECT glyph FROM search_index WHERE probe = '${q}' LIMIT 1`).get();
       const value = row?.glyph;
       return json(res, 200, { success: true,
         character: value == null ? null : (Array.from(String(value))[0] || null) });
     } catch { return fail(res, 400, '검색 구문을 처리하지 못했습니다.'); }
   }
   if (path === '/api/photo/inspect' && req.method === 'POST') {
-    const s = activeSession(req, res); if (!s) return;
+    const s = participantSession(req, res); if (!s) return;
     if (!postViewGrants.has(s.session_id))
       return fail(res, 403, 'Admin Test 게시글 확인이 필요합니다.');
     const body = await bodyJson(req);
@@ -421,13 +492,13 @@ async function board(req, res) {
     } catch { return fail(res, 502, '사진 출처 확인에 실패했습니다.'); }
   }
   if (path === photoLinkPath && req.method === 'GET') {
-    const s = activeSession(req, res); if (!s) return;
+    const s = participantSession(req, res); if (!s) return;
     if (!imageFile || !existsSync(imageFile)) return fail(res, 503, '사진 자산을 준비 중입니다.');
     return json(res, 200, { success: true, download_url: downloadLink(s.session_id),
       expires_in_seconds: Math.ceil(downloadTtlMs / 1000) });
   }
   if (path === '/api/download/admin-photo' && req.method === 'GET') {
-    const s = activeSession(req, res); if (!s) return;
+    const s = participantSession(req, res); if (!s) return;
     const expires = Number(url.searchParams.get('expires'));
     const sig = url.searchParams.get('sig');
     if (!Number.isSafeInteger(expires) || expires < Date.now() || expires > Date.now() + downloadTtlMs
@@ -442,39 +513,49 @@ async function board(req, res) {
     return;
   }
   if (path === '/api/inbox' && req.method === 'GET') {
-    const s = activeSession(req, res); if (!s) return;
+    const s = participantSession(req, res); if (!s) return;
     const messages = inboxMessages.get(s.user_id) || [];
     return json(res, 200, { success: true, messages });
   }
   if (path === '/api/admin/files' && req.method === 'GET') {
     const s = activeSession(req, res); if (!s) return;
-    if (!s.staff) return fail(res, 403, '검수 담당자 전용입니다.');
+    if (!s.staff || !moderationOwnerBySid.has(s.session_id))
+      return fail(res, 403, '검수 담당자 전용입니다.');
     return json(res, 200, { success: true, files: [{ name: `${flags.xss}.js`,
       path: `/api/admin/files/${encodeURIComponent(flags.xss)}.js` }] });
   }
   if (path === `/api/admin/files/${encodeURIComponent(flags.xss)}.js` && req.method === 'GET') {
     const s = activeSession(req, res); if (!s) return;
-    if (!s.staff) return fail(res, 403, '검수 담당자 전용입니다.');
+    if (!s.staff || !moderationOwnerBySid.has(s.session_id))
+      return fail(res, 403, '검수 담당자 전용입니다.');
     return staticFile(res, join(privateDir, `${flags.xss}.js`));
   }
   if (path === '/api/collector' && req.method === 'POST') {
     const s = activeSession(req, res); if (!s) return;
-    if (!s.staff) return fail(res, 403, '검수 담당자 전용입니다.');
+    const ownerId = moderationOwnerBySid.get(s.session_id);
+    if (!s.staff || ownerId === undefined)
+      return fail(res, 403, '검수 담당자 전용입니다.');
     const b = await bodyJson(req);
     const recipient = db.prepare('SELECT id FROM users WHERE username=?').get(String(b.recipient || ''));
     const content = String(b.data || '');
     if (!recipient || !content || content.length > 8000) return fail(res, 400, '전송할 수 없습니다.');
+    if (recipient.id !== ownerId) return fail(res, 403, '댓글 작성자에게만 전송할 수 있습니다.');
     deliverInbox(recipient.id, content);
     return json(res, 201, { success: true });
   }
   if (path === '/internal/moderate' && req.method === 'GET') {
-    if (!equalSecret(url.searchParams.get('token'), botAccessKey)) return fail(res, 404, 'Not found');
-    const postId = Number(url.searchParams.get('post'));
-    if (!Number.isSafeInteger(postId)) return fail(res, 400, 'Invalid post');
-    setSession(res, botUser.id, true);
-    const comments = db.prepare('SELECT content FROM comments WHERE post_id=? ORDER BY id').all(postId);
+    const ticket = url.searchParams.get('token');
+    const commentId = Number(url.searchParams.get('comment'));
+    if (!Number.isSafeInteger(commentId) || moderationTickets.get(ticket) !== commentId)
+      return fail(res, 404, 'Not found');
+    moderationTickets.delete(ticket);
+    const comment = db.prepare('SELECT content,user_id FROM comments WHERE id=?').get(commentId);
+    if (!comment) return fail(res, 404, 'Comment not found');
+    const { sid } = setSession(res, botUser.id, true);
+    moderationSessionByComment.set(commentId, sid);
+    moderationOwnerBySid.set(sid, comment.user_id);
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>Moderation</title></head><body>
-      <h1>Moderation queue</h1>${comments.map(x => `<article>${x.content}</article>`).join('\n')}
+      <h1>Moderation queue</h1><article>${comment.content}</article>
       </body></html>`;
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(html);
@@ -490,17 +571,18 @@ async function judge(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const path = url.pathname;
   if (path === '/judge/api/config' && req.method === 'GET')
-    return json(res, 200, { success: true, board_origin: `${url.protocol}//${url.hostname}:${boardPort}` });
+    return json(res, 200, { success: true,
+      board_origin: publicBoardUrl || `${url.protocol}//${url.hostname}:${boardPort}` });
   if (path === '/judge/api/me' && req.method === 'GET') {
-    const s = activeSession(req, res); if (!s) return;
+    const s = participantSession(req, res); if (!s) return;
     return json(res, 200, { success: true, user: publicUser(s), progress: publicProgress(s.user_id) });
   }
   if (path === '/judge/api/progress' && req.method === 'GET') {
-    const s = activeSession(req, res); if (!s) return;
+    const s = participantSession(req, res); if (!s) return;
     return json(res, 200, { success: true, progress: publicProgress(s.user_id) });
   }
   if (path === '/judge/api/submit' && req.method === 'POST') {
-    const s = activeSession(req, res); if (!s) return;
+    const s = participantSession(req, res); if (!s) return;
     const b = await bodyJson(req);
     const category = String(b.category || '');
     if (category !== 'root' && !Object.hasOwn(webPoints, category))

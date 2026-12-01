@@ -391,12 +391,13 @@
     const host = window.location.hostname;
     const protocol = window.location.protocol;
     const port = window.CTF_JUDGE_PORT || '3200';
-    const fallback = `${protocol}//${host}:${port}/`;
+    const fallback = window.location.port === '3100'
+      ? `${protocol}//${host}:${port}/` : `${window.location.origin}/judge`;
     $('#judge-link').href = fallback;
     try {
       const result = await api('/api/config');
       if (result.ok && result.data?.success === true && result.data.judge_origin) {
-        $('#judge-link').href = `${result.data.judge_origin}/`;
+        $('#judge-link').href = result.data.judge_origin;
       }
     } catch { /* Keep the default local URL. */ }
   }

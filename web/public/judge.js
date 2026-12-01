@@ -35,11 +35,13 @@
 
   async function setBoardLink() {
     const port = window.CTF_BOARD_PORT || '3100';
-    $('#board-link').href = `${window.location.protocol}//${window.location.hostname}:${port}/`;
+    $('#board-link').href = window.location.port === '3200'
+      ? `${window.location.protocol}//${window.location.hostname}:${port}/`
+      : `${window.location.origin}/`;
     try {
       const result = await api('/judge/api/config');
       if (result.ok && result.data?.success === true && result.data.board_origin) {
-        $('#board-link').href = `${result.data.board_origin}/`;
+        $('#board-link').href = result.data.board_origin;
       }
     } catch { /* Keep the default local URL. */ }
   }

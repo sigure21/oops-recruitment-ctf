@@ -1,0 +1,37 @@
+(ctf_board) {
+    redir /judge/ /judge 308
+
+    @judge path /judge /judge/* /judge.html /judge.js
+    handle @judge {
+        reverse_proxy app:3200
+    }
+    handle {
+        reverse_proxy app:3100
+    }
+}
+
+(ctf_preview) {
+    @page path / /pages/*
+    handle @page {
+        reverse_proxy app:3104
+    }
+    handle {
+        respond 404
+    }
+}
+
+:8080 {
+    import ctf_board
+}
+
+:8081 {
+    import ctf_preview
+}
+
+{$CTF_DOMAIN:localhost} {
+    import ctf_board
+}
+
+{$CTF_PREVIEW_DOMAIN:preview.localhost} {
+    import ctf_preview
+}

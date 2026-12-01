@@ -49,7 +49,9 @@ export class BrowserSession {
   }
 }
 
-export async function startIsolatedServer(projectRoot, { ttlMs = 900 } = {}) {
+export async function startIsolatedServer(projectRoot, {
+  ttlMs = 900, publicBoardUrl = '', publicJudgeUrl = '',
+} = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'oops-ctf-test-'));
   const boardPort = 24000 + Math.floor(Math.random() * 10000);
   const judgePort = boardPort + 1;
@@ -64,6 +66,8 @@ export async function startIsolatedServer(projectRoot, { ttlMs = 900 } = {}) {
       JUDGE_PORT: String(judgePort),
       DB_PATH: join(directory, 'challenge.sqlite'),
       DOWNLOAD_TTL_MS: String(ttlMs),
+      PUBLIC_BOARD_URL: publicBoardUrl,
+      PUBLIC_JUDGE_URL: publicJudgeUrl,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,

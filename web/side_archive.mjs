@@ -50,12 +50,13 @@ export function createSideArchive({
   const publicFiles = join(legacy, 'public');
   const vault = join(legacy, 'vault');
   const snapshots = join(legacy, 'snapshots');
+  const snapshotName = `${indexFlag}.txt`;
   for (const directory of [publicFiles, vault, snapshots]) mkdirSync(directory, { recursive: true });
 
   writeFileSync(join(publicFiles, 'guide.txt'),
     'Legacy archive guide\nThe old release note was moved to the sibling vault as release.txt.\n');
   writeFileSync(join(vault, 'release.txt'), `${lfiFlag}\n`);
-  writeFileSync(join(snapshots, `${indexFlag}.txt`), 'Archive snapshot marker.\n');
+  writeFileSync(join(snapshots, snapshotName), 'Archive snapshot marker.\n');
   const legacyReal = realpathSync(legacy);
   const snapshotsReal = realpathSync(snapshots);
 
@@ -73,7 +74,8 @@ export function createSideArchive({
     if (req.method === 'GET' && path === `${SNAPSHOTS}/`) {
       // The trailing slash reaches a deliberately misconfigured autoindex.
       const names = readdirSync(snapshots, { withFileTypes: true })
-        .filter(entry => entry.isFile()).map(entry => entry.name).sort();
+        .filter(entry => entry.isFile() && entry.name === snapshotName)
+        .map(entry => entry.name);
       const rows = names.map(name => `<a href="${encodeURIComponent(name)}">${escapeHtml(name)}</a>`);
       text(res, 200, `<!doctype html><html><head><meta charset="utf-8"><title>Index of ${SNAPSHOTS}/</title></head>`
         + `<body><h1>Index of ${SNAPSHOTS}/</h1><pre>${rows.join('\n')}</pre></body></html>`,
@@ -84,7 +86,7 @@ export function createSideArchive({
       let name;
       try { name = decodeURIComponent(path.slice(SNAPSHOTS.length + 1)); }
       catch { fail(res, 400, 'Invalid file name'); return true; }
-      if (!name || name.includes('/') || name.includes('\\') || name === '.' || name === '..') {
+      if (name !== snapshotName) {
         fail(res, 404, 'Snapshot not found'); return true;
       }
       try {

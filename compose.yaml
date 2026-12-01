@@ -1,0 +1,66 @@
+name: oops-recruitment-ctf
+
+services:
+  app:
+    build: .
+    image: oops-recruitment-ctf:local
+    init: true
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      BOARD_PORT: "3100"
+      JUDGE_PORT: "3200"
+      CATALOG_PORT: "3102"
+      ARCHIVE_PORT: "3103"
+      UPLOAD_PORT: "3104"
+      UPLOAD_BIND_HOST: 0.0.0.0
+      DB_PATH: /srv/ctf/data/challenge.sqlite
+      CHROME_PATH: /usr/local/bin/ctf-chromium
+      BOT_ENABLED: "1"
+      PUBLIC_BOARD_URL: ${PUBLIC_BOARD_URL:-/}
+      PUBLIC_JUDGE_URL: ${PUBLIC_JUDGE_URL:-/judge}
+      PREVIEW_ORIGIN: ${PREVIEW_ORIGIN:-http://127.0.0.1:8081}
+    volumes:
+      - ctf_data:/srv/ctf/data
+    expose:
+      - "3100"
+      - "3200"
+      - "3104"
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3100/api/config').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      CTF_DOMAIN: ${CTF_DOMAIN:-localhost}
+      CTF_PREVIEW_DOMAIN: ${CTF_PREVIEW_DOMAIN:-preview.localhost}
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - backend
+      - edge
+
+networks:
+  backend:
+    internal: true
+  edge: {}
+
+volumes:
+  ctf_data: {}
+  caddy_data: {}
+  caddy_config: {}

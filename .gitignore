@@ -1,4 +1,6 @@
 data/
+.env
+.env.*.local
 assets/*.vmdk
 assets/*.jpeg
 assets/*.png

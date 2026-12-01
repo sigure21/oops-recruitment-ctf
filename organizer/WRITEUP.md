@@ -9,7 +9,7 @@
 | 게시판 | `http://127.0.0.1:3100` | 가입, 게시글, 검색, 댓글 |
 | 제출 | `http://127.0.0.1:3200` | 웹 플래그 9개와 ROOT 제출 |
 
-Node.js 24 이상과 Chrome 또는 Edge가 필요합니다. 서버 시작 로그의 `moderation bot: available`을 확인합니다. 게시판과 제출 웹은 같은 호스트 이름에서 서로 다른 포트로 열어야 쿠키가 공유됩니다. 모든 제출은 **같은 참가자 계정**에서 진행합니다. 플래그 비교값은 `config/flags.json`과 `assets/manifest.json`에 있습니다. 업로드 미리보기와 내부 카탈로그·보관 기록은 기본값에서 각각 `3104`, `3102`, `3103` 포트를 사용합니다.
+Node.js 24 이상과 Chrome 또는 Edge가 필요합니다. 시작 로그의 `moderation bot: available`은 실행 파일 탐지만 뜻하므로 XSS·CSRF를 실제로 리허설합니다. 로컬에서는 같은 호스트의 `3100`·`3200` 포트로 쿠키를 공유합니다. Caddy에서는 같은 공개 호스트의 `/`·`/judge`와 별도 미리보기 호스트를 사용하고 `PUBLIC_BOARD_URL`·`PUBLIC_JUDGE_URL`·`PREVIEW_ORIGIN`을 맞춥니다. 모든 플래그는 **같은 참가자 계정**으로 제출합니다. 정답은 `config/flags.json`과 `assets/manifest.json`에 있습니다. 내부 미리보기·카탈로그·보관 기록의 기본 포트는 `3104`·`3102`·`3103`입니다.
 
 ### 현재 빌드의 정답 (운영자 전용)
 
@@ -79,11 +79,11 @@ Content-Type: application/json
 
 응답의 `preview.ssrf_flag`가 **SSRF 플래그**이고 `preview.download_link_endpoint`가 난수 사진 링크 발급 경로입니다. 보관 서비스에 직접 접속하면 내부 키가 없어 `403`이지만 검수 도구의 서버 측 요청에는 그 키가 실립니다. SSRF 요청 대상은 실습용 루프백 서비스 두 곳으로 제한되어 있습니다. 이 단계가 사진 다운로드로 이어지는 필수 경로입니다. URL 사용자 정보로 접두어 검사를 우회하는 방식은 [PortSwigger의 SSRF 설명](https://portswigger.net/web-security/ssrf)에 나옵니다.
 
-이 경로를 자신의 게시판 세션에서 `GET`하면 짧은 `download_url`이 발급됩니다. 1분 이내에 같은 세션에서 다운로드합니다. 링크 발급 경로를 **이미 아는** 가입 사용자는 자기 세션으로 사진을 받을 수 있습니다. JPEG 파일명에서 `.jpg`를 뺀 부분이 **인가 플래그**입니다. 다운로드 URL의 서명은 세션과 만료 시각에 묶여 다른 계정에 그대로 공유할 수 없습니다.
+이 경로를 자신의 게시판 세션에서 `GET`하면 짧은 `download_url`이 발급됩니다. 1분 이내에 같은 세션에서 다운로드합니다. 링크 발급 경로를 **이미 아는 활성화된 일반 사용자**는 자기 세션으로 사진을 받을 수 있습니다. JPEG 파일명에서 `.jpg`를 뺀 부분이 **인가 플래그**입니다. 다운로드 URL의 서명은 세션과 만료 시각에 묶여 다른 계정에 그대로 공유할 수 없습니다.
 
 ## 3. SQLi: 스키마 탐색과 한 글자씩 추출
 
-`GET /api/search?q=welcome`은 `W` 한 글자를 반환합니다. 검색어가 SQL 문자열에 직접 삽입되며 결과는 한 글자만 표시됩니다. 아래 검색어를 URL 인코딩하여 `q`에 보내면 테이블 이름의 첫 글자가 나옵니다.
+`GET /api/search?q=welcome`은 `W` 한 글자를 반환합니다. 검색어가 SQL 문자열에 직접 삽입되며 결과는 한 글자만 표시됩니다. 이 검색은 `search_index`와 `archive_tokens`만 있는 전용 인메모리 SQLite DB를 사용합니다. 아래 검색어를 URL 인코딩하여 `q`에 보내면 테이블 이름의 첫 글자가 나옵니다.
 
 ```text
 absent' UNION SELECT substr((SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%token%' LIMIT 1),1,1)--
@@ -120,9 +120,9 @@ console.log({ table, column, sqlFlag });
 <details open ontoggle="fetch('/api/admin/files').then(r=>r.json()).then(d=>fetch('/api/collector',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recipient:'candidate1',data:d.files[0].name})}))"></details>
 ```
 
-댓글 응답의 `moderation:"queued"` 뒤에 검수 봇의 브라우저에서 코드가 실행됩니다. 게시판 수신함 또는 `GET /api/inbox`에 디코더 파일 이름이 들어옵니다. `.js` 확장자를 뺀 이름이 **XSS 플래그**입니다. Admin Test 조회 인가 우회를 마친 일반 사용자도 `/api/admin/files`를 직접 읽을 수 없습니다. 해당 경로는 별도의 `staff` 권한만 허용합니다.
+댓글 응답이 `moderation:"queued"`이면 봇이 댓글별 1회용 티켓으로 **해당 댓글만** 엽니다. `/api/collector`는 댓글 작성자의 수신함에만 보낼 수 있습니다. `GET /api/inbox`에 도착한 디코더 파일 이름에서 `.js`를 뺀 값이 **XSS 플래그**입니다. `/api/admin/files`는 일반 사용자가 직접 읽을 수 없는 검수 세션 전용입니다. 봇은 기본 3개가 병렬 실행되므로 혼잡하면 수신까지 기다립니다.
 
-라이브 세션과 XSS 결과 수신함은 의도적으로 SQLi가 가능한 SQLite DB 밖의 프로세스 메모리에 저장됩니다. 따라서 SQLi로 검수 봇의 세션이나 다른 참가자의 수신함을 읽어 XSS 단계를 건너뛸 수 없습니다. 이전 버전 DB의 두 임시 테이블은 시작 시 제거됩니다. 서버 재시작 시 모든 로그인, 수신함 메시지, 다운로드 링크가 무효가 됩니다.
+계정·게시글·댓글·점수는 별도 영속 DB, 세션·수신함은 프로세스 메모리에 있습니다. SQLi 전용 DB에는 `search_index`·`archive_tokens`만 있어 다른 참가자의 데이터를 SQLi로 읽을 수 없습니다. 이전 버전 영속 DB의 임시 `sessions`·`inbox` 테이블은 시작 시 제거됩니다. 서버를 재시작하면 로그인·수신함·다운로드 링크가 무효가 됩니다.
 
 ## 5. 디렉터리 인덱싱: 경로 표기 차이
 
@@ -150,18 +150,18 @@ console.log(r.status, await r.json());
 console.log(await (await fetch('/api/legacy/records')).json());
 ```
 
-복구 응답은 브라우저 쿠키를 `archive_reader` 세션으로 교체합니다. `/api/legacy/records`의 `flag`가 **인증 우회 플래그**입니다. 이후 원래 참가자 계정으로 다시 로그인해 제출합니다. 이 계정은 게시판 관리자나 검수 담당자 권한을 갖지 않습니다. 이 단계는 Admin Test **조회 요청의** `user_id`를 `000`으로 바꾸는 인가 문제와 별개입니다.
+복구 응답은 브라우저 쿠키를 `archive_reader` 세션으로 교체합니다. `/api/legacy/records`의 `flag`가 **인증 우회 플래그**입니다. 이 세션에서는 참가자 전용 채점 API가 `403`을 반환하므로 원래 참가자 계정으로 다시 로그인해 제출합니다. 이 계정은 게시판 관리자나 검수 담당자 권한을 갖지 않습니다. 이 단계는 Admin Test **조회 요청의** `user_id`를 `000`으로 바꾸는 인가 문제와 별개입니다.
 
 ## 8. 파일 업로드와 CSRF: 저장 확장자·검수 브라우저
 
-로그인한 계정으로 `POST /api/upload`에 `file` 필드 하나를 `multipart/form-data`로 올립니다. 원래 검사는 최종 파일명이 `.png`이고 파트 MIME이 `image/png`인지 확인합니다. 그러나 저장 이름을 정할 때 마지막 `.png`를 잘라 냅니다. 아래 HTML을 `proof.html.png`라는 이름과 `image/png` 파트 MIME으로 업로드하면 저장 이름이 `proof.html`이 되고, 별도 미리보기 포트에서 HTML로 표시됩니다. 응답의 `upload_flag`가 **파일 업로드 플래그**입니다. 업로드 바이트는 메모리에만 보관되고 서버 실행 경로에 저장되지 않아 셸·서버 장악으로 이어지지 않습니다.
+로그인한 계정으로 `POST /api/upload`에 `file` 필드 하나를 `multipart/form-data`로 올립니다. 원래 검사는 최종 파일명이 `.png`이고 파트 MIME이 `image/png`인지 확인합니다. 그러나 저장 이름을 정할 때 마지막 `.png`를 잘라 냅니다. 아래 HTML을 `proof.html.png`라는 이름과 `image/png` 파트 MIME으로 업로드하면 저장 이름이 `proof.html`이 되고, 별도 미리보기 서비스에서 HTML로 표시됩니다. 응답의 `upload_flag`가 **파일 업로드 플래그**입니다. 업로드 바이트는 메모리에만 보관되고 서버 실행 경로에 저장되지 않아 셸·서버 장악으로 이어지지 않습니다.
 
 ```html
 <form id="f" action="http://127.0.0.1:3100/api/reviewer/release" method="POST"><input name="recipient" value="candidate1"></form>
 <script>document.getElementById('f').submit()</script>
 ```
 
-`candidate1`을 실제 참가자 이름으로 바꿉니다. 업로드 응답의 `upload_id`로 `POST /api/reviewer/visit`에 `{"upload_id":"..."}`를 보내면 전용 검수 봇이 해당 `page_url`을 방문합니다. 미리보기는 `127.0.0.1:3104`, 게시판은 `127.0.0.1:3100`이므로 **서로 다른 출처이지만 같은 사이트**입니다. 검수 브라우저가 가진 `SameSite=Lax` 세션 쿠키가 게시판으로 가는 폼 POST에 포함됩니다. `/api/reviewer/release`는 검수 계정만 허용하면서 Origin·CSRF 토큰은 검사하지 않습니다. 결과로 참가자의 `/api/inbox`에 들어온 값이 **CSRF 플래그**입니다. 사용한 업로드는 스크립트를 실행하더라도 브라우저의 제한된 미리보기 출처에 있고, 서버 측 코드 실행은 없습니다. 출처와 사이트의 구분은 [PortSwigger의 SameSite 설명](https://portswigger.net/web-security/csrf/bypassing-samesite-restrictions/)과 일치합니다.
+`candidate1`을 참가자 이름으로 바꿉니다. 응답의 `page_url`은 공개 미리보기 주소입니다(로컬 `127.0.0.1:3104`, 배포 시 별도 `PREVIEW_ORIGIN`). `POST /api/reviewer/visit`에 `{"upload_id":"..."}`를 보내면 봇은 공개 주소 대신 **내부** `127.0.0.1:3104/pages/<upload_id>`를 엽니다. 봇 내부의 미리보기와 게시판 `127.0.0.1:3100`은 출처는 달라도 같은 사이트라 `SameSite=Lax` 쿠키가 폼 POST에 포함됩니다. `/api/reviewer/release`는 검수 세션이 **해당 업로드 소유자에게** 보내는 요청만 허용하지만 Origin·CSRF 토큰은 검사하지 않습니다. 참가자 `/api/inbox`에 온 값이 **CSRF 플래그**입니다. 계정당 동시 검수는 1건, 기본 브라우저는 3개라 대기할 수 있습니다. 제한된 미리보기 출처에서 스크립트가 실행되며 서버 측 코드 실행은 없습니다. [PortSwigger의 SameSite 설명](https://portswigger.net/web-security/csrf/bypassing-samesite-restrictions/)을 참고합니다.
 
 ## 9. ROOT: JPEG → VDI → 삭제 TXT
 
@@ -195,12 +195,12 @@ console.log(await (await fetch('/api/legacy/records')).json());
 
 | 검증 | 범위 |
 | --- | --- |
-| `npm test` | 독립 DB의 9개 웹 경로, 실제 검수 브라우저, 다운로드 만료·세션 결속, 채점과 ROOT API 역할 |
+| `npm test` | SQLi 전용 DB를 포함한 9개 웹 경로, 7명 동시 세션·점수 분리, 실제 업로드 검수 브라우저 2건 병렬, 다운로드 만료·세션 결속, ROOT API 역할 |
 | `tests/asset.test.mjs` | JPEG 크기·힌트·해시, VDI의 정확한 추출과 형식 |
 | `assets/verify_vm.py` | 재빌드한 VDI의 QEMU BIOS VirtIO 부팅, 좌표 로그인, 증거 파일과 복구 안내 표시 |
 | `assets/verify_recovery.py` | 최종 JPEG에서 VDI 추출, FAT12 삭제 TXT 복구, ROOT 값 비교 |
 | 브라우저 QA | 축하 팝업과 새로고침 후 ADMIN 배지 |
 
-VirtualBox·VMware 프로그램은 이 PC에 없어 **두 제품에서의 직접 부팅은 확인하지 못했습니다**. QEMU VirtIO 부팅과 좌표 로그인은 독립 재검증에서 통과했습니다. IDE 부팅은 앞선 실행에서 통과했으나 이후 120초 제한 재실행은 로그인 화면 전에 시간 초과로 끝나 재현성이 확실하지 않습니다. TestDisk의 대화형 복구는 운영자 호스트에서, Sleuth Kit 복구는 WSL에서 각각 확인했습니다. 외부 공개 운영 및 다수 참가자 부하도 아직 검증하지 않았습니다.
+VirtualBox·VMware가 없어 **두 제품의 직접 부팅은 확인하지 못했습니다**. QEMU VirtIO 부팅·좌표 로그인은 독립 재검증에 통과했습니다. IDE 부팅은 앞선 실행에서 성공했으나 뒤이은 120초 제한 재실행이 로그인 전 시간 초과돼 재현성은 확실하지 않습니다. TestDisk 대화형 복구와 WSL Sleuth Kit 복구를 확인했습니다. 7명 병렬 API·모의 검수 큐는 자동 테스트를 통과했지만, 외부 터널에서 실제 7명의 동시 풀이·사진 전송 성능은 검증하지 않았습니다.
 
 기술 근거: [SQLite `substr()`](https://www.sqlite.org/lang_corefunc.html#substr), [SQLite 스키마 테이블](https://www.sqlite.org/schematab.html), [SQLite `PRAGMA table_info`](https://www.sqlite.org/pragma.html#pragma_table_info), [HTML `details`의 `toggle` 이벤트](https://html.spec.whatwg.org/multipage/interactive-elements.html), [SSRF](https://portswigger.net/web-security/ssrf), [경로 탐색](https://portswigger.net/web-security/file-path-traversal), [SameSite와 CSRF](https://portswigger.net/web-security/csrf/bypassing-samesite-restrictions/), [QEMU `qemu-img`](https://www.qemu.org/docs/master/tools/qemu-img.html), [TestDisk FAT 삭제 파일 복구](https://www.cgsecurity.org/testdisk_doc/undelete_fat.html). 사진은 [Wikimedia Commons 공개 도메인 파일](https://commons.wikimedia.org/wiki/File:Empire-State-Building.JPG)을 사용합니다.
