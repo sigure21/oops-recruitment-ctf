@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1420">
+  <title>ØOPS Entry Test · Flag Submission</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/judge.js" defer></script>
+</head>
+<body class="judge-page">
+  <div class="ambient ambient-one" aria-hidden="true"></div>
+  <div class="ambient ambient-two" aria-hidden="true"></div>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="ØOPS 플래그 제출 홈">
+      <span class="brand-mark">Ø</span>
+      <span class="brand-copy"><strong>ØOPS</strong><small>ENTRY TEST</small></span>
+    </a>
+    <nav class="header-actions" aria-label="기본 메뉴">
+      <a class="nav-link" id="board-link" href="/">게시판 열기</a>
+      <span class="header-divider" aria-hidden="true"></span>
+      <span id="judge-identity" class="user-badge">GUEST</span>
+    </nav>
+  </header>
+
+  <main class="page-shell judge-shell">
+    <section class="judge-hero" aria-labelledby="judge-title">
+      <div class="eyebrow"><span class="eyebrow-line"></span> ØOPS ENTRY TEST / SUBMISSION</div>
+      <div class="judge-hero-grid">
+        <div>
+          <h1 id="judge-title">찾아낸 증거를<br><em>제출하세요.</em></h1>
+          <p class="hero-description">웹의 아홉 가지 플래그를 찾으면 기본 점수 100점을 획득합니다. 더 깊은 단계는 별도 도전으로 남아 있습니다.</p>
+        </div>
+        <aside class="score-card" aria-label="내 진행 상황">
+          <span class="panel-kicker">YOUR PROGRESS</span>
+          <div class="score-display"><strong id="score-value">0</strong><span>/ 100</span></div>
+          <div class="score-progress"><span id="score-bar"></span></div>
+          <div class="score-meta"><span id="score-label">0 / 9 WEB FLAGS</span><span id="role-badge" class="role-badge">USER</span></div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="challenge-section" aria-labelledby="challenge-heading">
+      <div class="section-heading"><div><span class="section-overline">CHALLENGES</span><h2 id="challenge-heading">플래그 제출</h2></div><p class="section-aside">웹 아홉 단계를 모두 완료하면 100점입니다.</p></div>
+      <div class="challenge-grid">
+        <article class="challenge-card" data-category="authorization">
+          <div class="challenge-top"><span class="challenge-index">ACCESS / 01</span><span class="challenge-status">미제출</span></div>
+          <div class="challenge-icon" aria-hidden="true">◇</div>
+          <h3>인가 <span class="challenge-points">15점</span></h3>
+          <p>접근할 수 있어야 하는 것과 실제 접근할 수 있는 것은 같을까요?</p>
+          <form class="flag-form" data-category="authorization"><label class="sr-only" for="flag-auth">인가 플래그</label><input id="flag-auth" name="flag" type="text" placeholder="플래그 입력" autocomplete="off" spellcheck="false" required><button type="submit" class="button button-primary">제출</button></form>
+          <p class="submit-feedback" role="status" aria-live="polite"></p>
+        </article>
+        <article class="challenge-card" data-category="ssrf">
+          <div class="challenge-top"><span class="challenge-index">REQUEST / 02</span><span class="challenge-status">미제출</span></div>
+          <div class="challenge-icon" aria-hidden="true">◎</div>
+          <h3>SSRF <span class="challenge-points">15점</span></h3>
+          <p>출처 확인 요청이 어디로 향하는지 살펴보세요.</p>
+          <form class="flag-form" data-category="ssrf"><label class="sr-only" for="flag-ssrf">SSRF 플래그</label><input id="flag-ssrf" name="flag" type="text" placeholder="플래그 입력" autocomplete="off" spellcheck="false" required><button type="submit" class="button button-primary">제출</button></form>
+          <p class="submit-feedback" role="status" aria-live="polite"></p>
+        </article>
+        <article class="challenge-card" data-category="sqli">
+          <div class="challenge-top"><span class="challenge-index">DATA / 03</span><span class="challenge-status">미제출</span></div>
+          <div class="challenge-icon" aria-hidden="true">▤</div>
+          <h3>SQLi <span class="challenge-points">14점</span></h3>
+          <p>검색 결과 뒤에 숨겨진 데이터 구조를 천천히 탐색해보세요.</p>
+          <form class="flag-form" data-category="sqli"><label class="sr-only" for="flag-sqli">SQLi 플래그</label><input id="flag-sqli" name="flag" type="text" placeholder="플래그 입력" autocomplete="off" spellcheck="false" required><button type="submit" class="button button-primary">제출</button></form>
+          <p class="submit-feedback" role="status" aria-live="polite"></p>
+        </article>
+        <article class="challenge-card" data-category="xss">
+          <div class="challenge-top"><span class="challenge-index">INPUT / 04</span><span class="challenge-status">미제출</span></div>
+          <div class="challenge-icon" aria-hidden="true">✳</div>
+          <h3>XSS <span class="challenge-points">14점</span></h3>
+          <p>입력한 내용이 다른 곳에 나타날 때 무엇이 달라지는지 살펴보세요.</p>
+          <form class="flag-form" data-category="xss"><label class="sr-only" for="flag-xss">XSS 플래그</label><input id="flag-xss" name="flag" type="text" placeholder="플래그 입력" autocomplete="off" spellcheck="false" required><button type="submit" class="button button-primary">제출</button></form>
+          <p class="submit-feedback" role="status" aria-live="polite"></p>
+        </article>
+        <article class="challenge-card" data-category="authentication">
+          <div class="challenge-top"><span class="challenge-index">SESSION / 05</span><span class="challenge-status">미제출</span></div>
+          <div class="challenge-icon" aria-hidden="true">⛨</div>
+          <h3>인증 <span class="challenge-points">10점</span></h3>
+          <p>계정과 세션이 연결되는 지점을 확인해보세요.</p>
+          <form class="flag-form" data-category="authentication"><label class="sr-only" for="flag-authentication">인증 플래그</label><input id="flag-authentication" name="flag" type="text" placeholder="플래그 입력" autocomplete="off" spellcheck="false" required><button type="submit" class="button button-primary">제출</button></form>
+          <p class="submit-feedback" role="status" aria-live="polite"></p>
+        </article>
+        <article class="challenge-card" data-category="directory_index">
+          <div class="challenge-top"><span class="challenge-index">ARCHIVE / 06</span><span class="challenge-status">미제출</span></div>
+          <div class="challenge-icon" aria-hidden="true">▦</div>
+          <h3>디렉터리 인덱싱 <span class="challenge-points">6점</span></h3>
+          <p>오래된 자료실에서 보이는 목록을 차근히 살펴보세요.</p>
+          <form class="flag-form" data-category="directory_index"><label class="sr-only" for="flag-directory-index">디렉터리 인덱싱 플래그</label><input id="flag-directory-index" name="flag" type="text" placeholder="플래그 입력" autocomplete="off" spellcheck="false" required><button type="submit" class="button button-primary">제출</button></form>
+          <p class="submit-feedback" role="status" aria-live="polite"></p>
+        </article>
+        <article class="challenge-card" data-category="lfi">
+          <div class="challenge-top"><span class="challenge-index">FILE / 07</span><span class="challenge-status">미제출</span></div>
+          <div class="challenge-icon" aria-hidden="true">⧉</div>
+          <h3>LFI <span class="challenge-points">9점</span></h3>
+          <p>파일을 지정하는 값이 어떻게 처리되는지 살펴보세요.</p>
+          <form class="flag-form" data-category="lfi"><label class="sr-only" for="flag-lfi">LFI 플래그</label><input id="flag-lfi" name="flag" type="text" placeholder="플래그 입력" autocomplete="off" spellcheck="false" required><button type="submit" class="button button-primary">제출</button></form>
+          <p class="submit-feedback" role="status" aria-live="polite"></p>
+        </article>
+        <article class="challenge-card" data-category="upload">
+          <div class="challenge-top"><span class="challenge-index">UPLOAD / 08</span><span class="challenge-status">미제출</span></div>
+          <div class="challenge-icon" aria-hidden="true">▧</div>
+          <h3>파일 업로드 <span class="challenge-points">8점</span></h3>
+          <p>자료 등록과 검수 과정에서 보이는 결과를 확인하세요.</p>
+          <form class="flag-form" data-category="upload"><label class="sr-only" for="flag-upload">파일 업로드 플래그</label><input id="flag-upload" name="flag" type="text" placeholder="플래그 입력" autocomplete="off" spellcheck="false" required><button type="submit" class="button button-primary">제출</button></form>
+          <p class="submit-feedback" role="status" aria-live="polite"></p>
+        </article>
+        <article class="challenge-card" data-category="csrf">
+          <div class="challenge-top"><span class="challenge-index">ACTION / 09</span><span class="challenge-status">미제출</span></div>
+          <div class="challenge-icon" aria-hidden="true">✦</div>
+          <h3>CSRF <span class="challenge-points">9점</span></h3>
+          <p>로그인된 브라우저에서 요청이 처리되는 방식을 생각해보세요.</p>
+          <form class="flag-form" data-category="csrf"><label class="sr-only" for="flag-csrf">CSRF 플래그</label><input id="flag-csrf" name="flag" type="text" placeholder="플래그 입력" autocomplete="off" spellcheck="false" required><button type="submit" class="button button-primary">제출</button></form>
+          <p class="submit-feedback" role="status" aria-live="polite"></p>
+        </article>
+      </div>
+    </section>
+
+    <section class="root-section" aria-labelledby="root-heading">
+      <div class="root-symbol" aria-hidden="true">⌘</div>
+      <div class="root-copy"><span class="section-overline">BEYOND THE WEB</span><h2 id="root-heading">ROOT FLAG</h2><p>웹 점수를 모두 얻은 뒤에도 더 살펴볼 곳이 남아 있습니다. 이 단계는 추가 도전입니다.</p></div>
+      <form class="flag-form root-form" data-category="root"><label class="sr-only" for="flag-root">ROOT 플래그</label><input id="flag-root" name="flag" type="text" placeholder="ROOT 플래그 입력" autocomplete="off" spellcheck="false" required><button type="submit" class="button button-outline">제출</button><p class="submit-feedback" role="status" aria-live="polite"></p></form>
+      <div class="root-hints" aria-labelledby="root-hints-title">
+        <div class="root-hints-heading">
+          <div><span class="section-overline">OPTIONAL GUIDANCE</span><h3 id="root-hints-title">막혔다면, 힌트를 하나씩 열어보세요.</h3></div>
+          <p>각 힌트를 직접 열어야 다음 힌트가 나타납니다.</p>
+        </div>
+        <ol class="hint-list">
+          <li class="hint-item" data-hint-item="1">
+            <button type="button" class="hint-toggle" aria-expanded="false" aria-controls="root-hint-1" data-hint-step="1"><span class="hint-step">HINT 01</span><span class="hint-title">사진 파일의 끝</span><span class="hint-symbol" aria-hidden="true">+</span></button>
+            <div class="hint-content" id="root-hint-1" hidden><p>JPEG 종료 마커 뒤에도 데이터가 있는지 헥스 에디터로 확인해보세요. 긴 공백 뒤 영문 힌트와 <code>&lt;&lt;&lt; QEMU VM Virtual Disk Image &gt;&gt;&gt;</code> 배너가 보입니다. 같은 문구가 힌트에도 있으므로 마지막 배너 시작부터 파일 끝까지 별도 <code>.vdi</code> 파일로 저장해보세요.</p></div>
+          </li>
+          <li class="hint-item" data-hint-item="2" hidden>
+            <button type="button" class="hint-toggle" aria-expanded="false" aria-controls="root-hint-2" data-hint-step="2"><span class="hint-step">HINT 02</span><span class="hint-title">가상 디스크 로그인</span><span class="hint-symbol" aria-hidden="true">+</span></button>
+            <div class="hint-content" id="root-hint-2" hidden><p>사진 속 랜드마크를 Mapcarta에서 찾아보세요. 위도와 경도를 각각 소수점 넷째 자리까지 반올림한 다음 부호와 소수점을 빼면 여섯 자리 숫자가 됩니다. 위도는 로그인 ID, 경도는 비밀번호입니다. 실제 좌표는 직접 확인하세요.</p></div>
+          </li>
+          <li class="hint-item" data-hint-item="3" hidden>
+            <button type="button" class="hint-toggle" aria-expanded="false" aria-controls="root-hint-3" data-hint-step="3"><span class="hint-step">HINT 03</span><span class="hint-title">삭제된 TXT 복구</span><span class="hint-symbol" aria-hidden="true">+</span></button>
+            <div class="hint-content" id="root-hint-3" hidden><p>로그인 후 바로 보이는 <code>casefile.img.gz</code>를 <code>gzip -dc casefile.img.gz &gt; casefile.img</code>로 풀어보세요. <code>testdisk casefile.img</code>에서 <code>[None]</code> 파티션 유형과 FAT 파일시스템을 선택하고 <code>Undelete</code>로 삭제된 TXT를 복구할 수 있습니다.</p></div>
+          </li>
+        </ol>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer"><span>© ØOPS RESEARCH TEAM</span><span>Observe · Question · Verify</span></footer>
+
+  <dialog id="victory-dialog" class="dialog victory-dialog" aria-labelledby="victory-title">
+    <div id="confetti" class="confetti" aria-hidden="true"></div>
+    <div class="victory-content"><span class="victory-symbol">Ø</span><span class="dialog-overline">SYSTEM ACCESS GRANTED</span><h2 id="victory-title">You've Got<br><em>Control!</em></h2><p>ROOT FLAG가 확인되었습니다.<br>제출 사이트의 권한이 관리자로 상승했습니다.</p><span class="victory-role">ROLE / ADMIN</span><button type="button" class="button button-primary" data-close-dialog>계속하기</button></div>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

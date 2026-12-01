@@ -1,0 +1,17 @@
+{
+  "authorization": "OOPS{AUTH_6A4BEF0C19AD18926912E53F}",
+  "root": "OOPS{ROOT_44BAF0B58B6B9636AB5A7ED53A88E6DF}",
+  "image_file": "OOPS{AUTH_6A4BEF0C19AD18926912E53F}.jpg",
+  "vdi_file": "evidence.vdi",
+  "latitude_id": "407484",
+  "longitude_password": "739857",
+  "building": "Empire State Building, New York City",
+  "building_coordinates_4dp": [
+    "40.7484",
+    "-73.9857"
+  ],
+  "photo_source": "https://commons.wikimedia.org/wiki/File:Empire-State-Building.JPG",
+  "vdi_offset": 7126776,
+  "image_bytes": 122472184,
+  "image_sha256": "8a7571fd748ca880bfe1f5daf73344d11ad6c974d67cb8e2d2d8473ffdf594cc"
+}

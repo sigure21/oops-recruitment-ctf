@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101623">
+  <title>ØOPS Community · Research Board</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/board.js" defer></script>
+</head>
+<body class="board-page">
+  <div class="ambient ambient-one" aria-hidden="true"></div>
+  <div class="ambient ambient-two" aria-hidden="true"></div>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="ØOPS 커뮤니티 홈">
+      <span class="brand-mark">Ø</span>
+      <span class="brand-copy"><strong>ØOPS</strong><small>RESEARCH BOARD</small></span>
+    </a>
+    <nav class="header-actions" aria-label="기본 메뉴">
+      <a class="nav-link" id="judge-link" href="/judge.html">FLAG 제출</a>
+      <span class="header-divider" aria-hidden="true"></span>
+      <div id="guest-actions" class="action-group">
+        <button type="button" class="button button-quiet" data-auth="login">로그인</button>
+        <button type="button" class="button button-primary" data-auth="signup">회원가입</button>
+      </div>
+      <div id="user-actions" class="action-group hidden">
+        <span id="user-badge" class="user-badge"></span>
+        <button type="button" id="inbox-button" class="button button-quiet">수신함</button>
+        <button type="button" id="logout-button" class="button button-quiet">로그아웃</button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="page-shell">
+    <section class="board-hero" aria-labelledby="board-title">
+      <div class="eyebrow"><span class="eyebrow-line"></span> ØOPS COMMUNITY / BOARD</div>
+      <div class="hero-grid">
+        <div>
+          <h1 id="board-title">생각을 기록하고,<br><em>흔적을 찾아보세요.</em></h1>
+          <p class="hero-description">팀 소식, 연구 메모, 자유로운 이야기가 모이는 게시판입니다. 계정으로 로그인하면 게시글을 열람하고 의견을 남길 수 있습니다.</p>
+        </div>
+        <div class="hero-panel" aria-label="게시판 안내">
+          <span class="panel-kicker">BOARD STATUS</span>
+          <div class="panel-number" id="post-count">—</div>
+          <span class="panel-label">등록된 게시글</span>
+          <div class="panel-rule"></div>
+          <span class="panel-small">EXPLORE <span aria-hidden="true">↗</span> DISCOVER</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="content-section" aria-labelledby="posts-heading">
+      <div class="section-heading">
+        <div><span class="section-overline">THE FEED</span><h2 id="posts-heading">게시글</h2></div>
+        <form id="search-form" class="search-box" role="search">
+          <label class="sr-only" for="search-input">레거시 아카이브 키 검색</label>
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.4" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <input id="search-input" name="q" type="search" placeholder="레거시 아카이브 키 검색" autocomplete="off">
+          <button type="submit">검색</button>
+        </form>
+      </div>
+      <p id="feed-status" class="feed-status" role="status" aria-live="polite"></p>
+      <div id="post-list" class="post-list" aria-live="polite"></div>
+    </section>
+
+    <section class="upload-section" aria-labelledby="upload-heading">
+      <div class="section-heading"><div><span class="section-overline">CONTRIBUTION DESK</span><h2 id="upload-heading">자료 업로드</h2></div><p class="section-aside">로그인한 계정으로 자료를 등록하고 검수를 요청할 수 있습니다.</p></div>
+      <div class="upload-panel">
+        <form id="upload-form" enctype="multipart/form-data">
+          <label for="upload-file">등록할 파일</label>
+          <div class="upload-controls"><input id="upload-file" name="file" type="file" required><button type="submit" class="button button-primary">업로드</button></div>
+          <p id="upload-error" class="form-error" role="alert"></p>
+        </form>
+        <div id="upload-outcome" class="upload-outcome hidden" aria-live="polite">
+          <h3>등록 결과</h3>
+          <dl><div><dt>등록 ID</dt><dd id="upload-id">—</dd></div><div><dt>자료 주소</dt><dd id="upload-url">—</dd></div><div><dt>업로드 플래그</dt><dd id="upload-flag">—</dd></div></dl>
+          <div class="review-actions"><button type="button" id="reviewer-visit" class="button button-outline" disabled>검수 요청</button><p id="reviewer-feedback" role="status" aria-live="polite"></p></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer"><span>© ØOPS RESEARCH TEAM</span><nav class="footer-links" aria-label="레거시 메뉴"><a href="/legacy/snapshots">자료실 기록</a><a href="/api/legacy/ticket">구형 접속 안내</a></nav><span>Observe · Question · Verify</span></footer>
+
+  <dialog id="auth-dialog" class="dialog auth-dialog" aria-labelledby="auth-title">
+    <button type="button" class="dialog-close" data-close-dialog aria-label="닫기">×</button>
+    <span class="dialog-overline">MEMBER ACCESS</span>
+    <h2 id="auth-title">로그인</h2>
+    <p id="auth-description" class="dialog-description">ØOPS 계정으로 게시판에 접속하세요.</p>
+    <div class="auth-tabs" role="tablist" aria-label="계정 작업">
+      <button id="login-tab" type="button" role="tab" aria-selected="true">로그인</button>
+      <button id="signup-tab" type="button" role="tab" aria-selected="false">회원가입</button>
+    </div>
+    <form id="auth-form" class="stack-form">
+      <label for="username">아이디</label>
+      <input id="username" name="username" required minlength="3" maxlength="32" autocomplete="username" placeholder="아이디를 입력하세요">
+      <label for="password">비밀번호</label>
+      <input id="password" name="password" type="password" required minlength="8" autocomplete="current-password" placeholder="비밀번호를 입력하세요">
+      <p id="auth-error" class="form-error" role="alert"></p>
+      <button id="auth-submit" type="submit" class="button button-primary button-full">로그인</button>
+    </form>
+  </dialog>
+
+  <dialog id="inbox-dialog" class="dialog inbox-dialog" aria-labelledby="inbox-title">
+    <button type="button" class="dialog-close" data-close-dialog aria-label="닫기">×</button>
+    <span class="dialog-overline">YOUR INBOX</span>
+    <h2 id="inbox-title">수신함</h2>
+    <p class="dialog-description">내 계정으로 전달된 알림을 확인합니다.</p>
+    <div id="inbox-list" class="inbox-list" aria-live="polite"></div>
+  </dialog>
+
+  <dialog id="post-dialog" class="dialog post-dialog" aria-labelledby="post-title">
+    <button type="button" class="dialog-close" data-close-dialog aria-label="닫기">×</button>
+    <div class="post-dialog-header"><span id="post-category" class="category-pill"></span><span id="post-meta" class="post-meta"></span></div>
+    <h2 id="post-title"></h2>
+    <div id="post-content" class="post-content"></div>
+    <div id="post-attachment" class="attachment-box hidden"></div>
+    <section class="comments-section" aria-labelledby="comments-title">
+      <div class="comments-heading"><h3 id="comments-title">댓글</h3><span id="comment-count"></span></div>
+      <div id="comment-list" class="comment-list"></div>
+      <form id="comment-form" class="comment-form">
+        <label for="comment-input" class="sr-only">댓글 작성</label>
+        <textarea id="comment-input" name="content" rows="3" maxlength="2000" placeholder="의견을 남겨보세요" required></textarea>
+        <p class="comment-notice">게시판의 레거시 입력 필터가 일부 태그를 제한합니다.</p>
+        <div class="comment-actions"><p id="comment-error" class="form-error" role="alert"></p><button class="button button-primary" type="submit">댓글 등록</button></div>
+      </form>
+    </section>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

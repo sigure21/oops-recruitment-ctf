@@ -1,0 +1,13 @@
+data/
+assets/*.vmdk
+assets/*.jpeg
+assets/*.png
+assets/.build/*
+!assets/.build/evidence.vdi
+!assets/.build/empire-state-building.jpg
+web/private/legacy/
+organizer/.render*/
+organizer/WRITEUP.docx
+organizer/WRITEUP_v2.docx
+organizer/WRITEUP_v3.docx
+*.log
