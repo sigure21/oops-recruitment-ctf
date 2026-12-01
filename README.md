@@ -65,6 +65,17 @@ npm start
 
 패키지를 조립한 뒤 프로젝트 루트에서 `npm test`를 실행하고, `npm start` 로그의 `moderation bot: available`을 확인하세요. `data/`는 실행 시 생성되는 상태이므로 새 검증 배포에 복사할 필요가 없습니다. 소스 공개용 저장소를 별도로 만든다면 `organizer/`와 위 비공개 파일·자산을 포함하지 마세요.
 
+## VirtualBox에서 포렌식 디스크 실행 (운영자 검증)
+
+이 절차는 비공개 저장소를 받은 검증자가 VM 단계만 직접 확인할 때 사용합니다. 참가자는 게시판에서 받은 사진의 공백 뒤에 붙은 VDI를 직접 추출해야 합니다. 추출 방법은 [assets/README.md](assets/README.md)의 **Player path**에 있습니다.
+
+1. 프로젝트 루트에서 `git lfs pull`을 실행합니다. `assets/.build/evidence.vdi`가 **115,345,408바이트**인지 확인하세요. 이보다 훨씬 작은 파일은 Git LFS 포인터일 수 있습니다.
+2. Oracle VirtualBox Manager에서 **Home → New**로 VM을 만듭니다. 게스트 OS는 **64비트 Linux**, 메모리는 **1,024 MiB**(최소 512 MiB), CPU는 **1개**로 설정합니다. 이 VDI에는 OS가 이미 들어 있으므로 설치 ISO와 무인 설치는 필요하지 않습니다. 먼저 **Use EFI**를 끈 BIOS 부팅으로 설정합니다.
+3. 가상 하드 디스크 선택 화면에서 **Use an Existing Virtual Hard Disk File**이 보이면 `assets/.build/evidence.vdi`를 선택합니다. 이 선택지가 보이지 않는 버전에서는 새 빈 디스크를 연결하지 않은 VM을 만든 뒤 **Settings → Storage → SATA controller → Add Disk → Hard Disk**에서 기존 `evidence.vdi`를 연결합니다. 새 빈 디스크가 이미 붙었다면 VM을 끈 상태에서 연결만 해제하고 VDI를 첫 번째 하드 디스크로 지정합니다. ([Oracle: VM 생성](https://docs.oracle.com/en/virtualization/virtualbox/7.2/user/create-vm.html), [저장 장치 설정](https://docs.oracle.com/en/virtualization/virtualbox/7.2/user/working-with-vms.html))
+4. VM을 시작합니다. 사진 속 건물의 위도·경도에서 구한 계정으로 로그인한 뒤 홈 디렉터리의 `casefile.img.gz`가 보이는지 확인합니다. 좌표 해석과 삭제된 TXT 복구 순서는 [assets/README.md](assets/README.md)에 있습니다.
+
+VDI 추출 후 `evidence.vdi`를 직접 연결해도 설정은 같습니다. VMware에서는 VMDK로 변환해야 하며 명령은 [assets/README.md](assets/README.md)에 있습니다. **이 환경에서는 VirtualBox와 VMware가 설치되지 않아 직접 부팅은 검증하지 못했습니다.** QEMU BIOS 부팅·좌표 로그인·삭제 TXT 복구 검증 결과는 자산 문서에 기록했습니다.
+
 ## 구성과 검증
 
 | 경로 | 역할 |
