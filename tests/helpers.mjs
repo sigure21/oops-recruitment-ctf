@@ -49,7 +49,17 @@ export class BrowserSession {
   }
 }
 
-export async function startIsolatedServer(projectRoot, {
+// Ports are picked at random; retry when a neighbouring test server already holds one.
+export async function startIsolatedServer(projectRoot, options = {}) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await startIsolatedServerOnce(projectRoot, options); }
+    catch (error) {
+      if (attempt >= 3 || !/EADDRINUSE/.test(error.message)) throw error;
+    }
+  }
+}
+
+async function startIsolatedServerOnce(projectRoot, {
   ttlMs = 900, publicBoardUrl = '', publicJudgeUrl = '',
 } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'oops-ctf-test-'));

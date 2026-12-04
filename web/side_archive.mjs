@@ -132,7 +132,10 @@ export function createSideArchive({
     if (req.method === 'GET' && path === TICKET) {
       const ticket = Buffer.from(JSON.stringify({ user: 'guest', verified: false }), 'utf8')
         .toString('base64url');
-      json(res, 200, { success: true, ticket, encoding: 'base64url-json' });
+      json(res, 200, { success: true, ticket, encoding: 'base64url-json',
+        restore_endpoint: RESTORE, records_endpoint: RECORDS,
+        note: 'POST {"ticket":"..."} as JSON to restore_endpoint. '
+          + 'Archive records open only for a verified archive_reader ticket.' });
       return true;
     }
     if (req.method === 'POST' && path === RESTORE) {

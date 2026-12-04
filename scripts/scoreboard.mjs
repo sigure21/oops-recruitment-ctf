@@ -38,11 +38,14 @@ function main() {
   if (!existsSync(dbPath)) throw new Error(`Challenge DB does not exist: ${dbPath}`);
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
+    // Signups that never completed activation are not participants.
+    const activatedOnly = db.prepare('PRAGMA table_info(users)').all()
+      .some(column => column.name === 'activated') ? 'AND u.activated = 1' : '';
     const rows = db.prepare(`
       SELECT u.id, u.username, u.public_id, s.category, s.submitted_at
       FROM users AS u
       LEFT JOIN submissions AS s ON s.user_id = u.id
-      WHERE u.role = 'user' AND u.staff = 0
+      WHERE u.role = 'user' AND u.staff = 0 ${activatedOnly}
       ORDER BY CAST(u.public_id AS INTEGER), u.id, s.submitted_at
     `).all();
     const players = new Map();

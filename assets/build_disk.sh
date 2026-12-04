@@ -62,8 +62,13 @@ printf '  gzip -dc casefile.img.gz > casefile.img\n'
 printf '  testdisk casefile.img\n'
 printf 'In TestDisk: Proceed -> [None] -> FAT12 -> press u (Undelete).\n'
 printf 'Select the deleted TXT, press c, then C to copy it here.\n'
-printf 'Press q to exit TestDisk, then run: cat ./*.TXT\n\n'
+printf 'Press q repeatedly (about four times) until TestDisk exits, then run: cat ./*.TXT\n\n'
 PROFILE
+# The guest starts sshd on boot. Keep the six-digit coordinate password usable on the
+# console only, so a bridged VM does not expose a weak password login on the network.
+mkdir -p "$ROOT_MOUNT/etc/ssh/sshd_config.d"
+printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' \
+  > "$ROOT_MOUNT/etc/ssh/sshd_config.d/10-ctf-console-only.conf"
 chown -R 1001:1001 "$ROOT_MOUNT/home/407484"
 chmod 700 "$ROOT_MOUNT/home/407484"
 
