@@ -1,5 +1,7 @@
 # ØOPS 해킹팀 입단 CTF
 
+> 2026-12-04 수정 빌드입니다. 바뀐 내용은 [CHANGES.md](CHANGES.md)에 있습니다.
+
 참가자에게 보이는 두 웹은 취약 게시판과 플래그 제출 페이지입니다. 웹 취약점 아홉 개에 각각 다른 플래그가 있고, 모두 제출하면 **100점**입니다. ROOT는 점수 밖의 추가 도전으로, 사진에 부착된 가상 디스크에서 삭제된 TXT를 복구합니다. ROOT 플래그를 제출하면 제출 웹의 역할이 관리자로 바뀌고 **You've Got Control!** 팝업이 뜹니다.
 
 | 웹 카테고리 | 점수 | 웹 카테고리 | 점수 | 웹 카테고리 | 점수 |
@@ -134,7 +136,7 @@ VDI 추출 후 `evidence.vdi`를 직접 연결해도 설정은 같습니다. VMw
 | `config/flags.json`, `assets/manifest.json` | 운영자 전용 플래그 설정 |
 | `assets/` | JPEG·VDI 제작과 포렌식 검증 |
 | `tests/` | API·자산의 자동 검증 |
-| `organizer/` | [최신 운영자용 Word 풀이 문서](organizer/WRITEUP_v5.docx) |
+| `organizer/` | [최신 운영자용 Word 풀이 문서](organizer/WRITEUP_v6.docx) |
 
 ```powershell
 npm test

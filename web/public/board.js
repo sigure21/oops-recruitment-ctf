@@ -154,6 +154,12 @@
         $('#post-count').textContent = '—';
         return;
       }
+      if (result.status === 403) {
+        $('#post-list').innerHTML = '<div class="empty-state">참가자 계정으로 다시 로그인하세요.</div>';
+        $('#feed-status').textContent = errorMessage(result, '참가자 계정이 필요합니다.');
+        $('#post-count').textContent = '—';
+        return;
+      }
       if (!result.ok || result.data?.success === false) throw new Error();
       renderPosts(normalizePosts(result.data));
       $('#feed-status').textContent = '';

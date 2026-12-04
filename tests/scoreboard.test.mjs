@@ -17,11 +17,12 @@ test('scoreboard reads participant progress without flags or system accounts', t
   const db = new DatabaseSync(dbPath);
   db.exec(`
     CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, public_id TEXT,
-      role TEXT, staff INTEGER);
+      role TEXT, staff INTEGER, activated INTEGER NOT NULL DEFAULT 1);
     CREATE TABLE submissions (user_id INTEGER, category TEXT,
       submitted_at INTEGER, flag TEXT);
   `);
-  const user = db.prepare('INSERT INTO users VALUES(?,?,?,?,?)');
+  const user = db.prepare('INSERT INTO users(id,username,public_id,role,staff) VALUES(?,?,?,?,?)');
+  db.prepare("INSERT INTO users VALUES(6,'ghost','004','user',0,0)").run();
   user.run(1, 'alice', '001', 'user', 0);
   user.run(2, 'bob', '002', 'user', 0);
   user.run(3, 'carol', '003', 'user', 0);
@@ -43,6 +44,7 @@ test('scoreboard reads participant progress without flags or system accounts', t
   assert.match(result.stdout, /bob\s+\|\s+002\s+\|\s+14\/100\s+\|\s+NO\s+\|\s+2026-01-02 00:00:00 UTC/);
   assert.match(result.stdout, /carol\s+\|\s+003\s+\|\s+0\/100\s+\|\s+NO\s+\|\s+-/);
   assert.doesNotMatch(result.stdout, /__review_bot__|__archive_reader__|SECRET_SENTINEL/);
+  assert.doesNotMatch(result.stdout, /ghost/, 'unactivated signups must not appear');
 
   const missing = join(directory, 'missing.sqlite');
   const denied = spawnSync(process.execPath, [command], {

@@ -1,5 +1,7 @@
 # ØOPS 입단 CTF: 운영자용 write-up
 
+> 2026-12-04 수정 빌드: 플래그를 모두 새로 만들었고 참가자용 진입 단서를 추가했습니다. 추가된 단서와 운영 수정은 [CHANGES.md](../CHANGES.md)를 보세요. 아래 풀이 절차 자체는 그대로 유효합니다.
+
 목표는 **각 웹 취약점이 드림핵 실버 하위 수준**, ROOT 포렌식은 입문 수준입니다. 웹 취약점 9개를 전부 풀어 100점을 얻는 전체 소요 시간과 난이도는 블라인드 참가자 테스트 전에는 알 수 없습니다. 전체 구성을 실버 하위라고 단정하지 않습니다.
 
 이 문서는 참가자에게 배포하지 않습니다. 참가자에게는 두 웹 주소와 [`PLAYER_BRIEF.md`](../PLAYER_BRIEF.md)만 전달합니다. 아래 주소는 `npm start` 실행 시의 기본값입니다.
@@ -15,16 +17,16 @@ Node.js 24 이상과 Chrome 또는 Edge가 필요합니다. 시작 로그의 `mo
 
 | 단계 | 플래그 |
 | --- | --- |
-| 인가 | `OOPS{AUTH_6A4BEF0C19AD18926912E53F}` |
-| SSRF | `OOPS{SSRF_9C725FDB7B889C603B87991E}` |
-| SQLi | `OOPS{SQLI_0C001E077F0E1E1C1D071A0A6E00001D}` |
-| XSS | `OOPS{XSS_6C4D9F2A1B8E}` |
-| 인증 우회 | `OOPS{AUTHN_7959D1E6CBDBBF867E9ADD5C}` |
-| 디렉터리 인덱싱 | `OOPS{INDEX_10582A929ADCB3B9C22FC814}` |
-| LFI | `OOPS{LFI_EDDE137D7F16B782A840031A}` |
-| 파일 업로드 | `OOPS{UPLOAD_2DF8D051F410E9BB8E617CE2}` |
-| CSRF | `OOPS{CSRF_9CD808BF5835937BDAB84778}` |
-| ROOT | `OOPS{ROOT_44BAF0B58B6B9636AB5A7ED53A88E6DF}` |
+| 인가 | `OOPS{AUTH_7ED03343652CB8E36A8E488B}` |
+| SSRF | `OOPS{SSRF_4CF7EE61DC605E31EBE0E106}` |
+| SQLi | `OOPS{SQLI_7D36D4B4E702D9415E711BB6708D8648}` |
+| XSS | `OOPS{XSS_86942FCCE529}` |
+| 인증 우회 | `OOPS{AUTHN_72389FF7B7ECABDE61BD207A}` |
+| 디렉터리 인덱싱 | `OOPS{INDEX_2E4877A5533F2B3788E26484}` |
+| LFI | `OOPS{LFI_524D361E0D58E51C1633B3F1}` |
+| 파일 업로드 | `OOPS{UPLOAD_F01520ACFB7570709891EAE1}` |
+| CSRF | `OOPS{CSRF_D73CDFB0A50B44A7EB66EF6F}` |
+| ROOT | `OOPS{ROOT_5A8DAEFA1C3C18E529FA8D5A61649BE9}` |
 
 이 표는 현재 빌드의 스냅샷입니다. 플래그를 재생성하면 위 두 설정 파일과 사진·VDI 내용을 기준으로 다시 확인해야 합니다. **메인 ROOT 체인은 인가 → SSRF → 사진 다운로드 → VDI → 삭제 TXT**입니다. 다른 7개 웹 플래그는 독립 또는 짧은 측면 연계로 획득합니다.
 

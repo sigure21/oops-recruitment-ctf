@@ -1,6 +1,6 @@
 # 운영자 풀이 요약
 
-전체 요청·응답 예시와 검증 범위는 [WRITEUP.md](WRITEUP.md)와 수정된 Word 문서 [WRITEUP_v4.docx](WRITEUP_v4.docx)에 있습니다. 이 파일과 설정 파일은 참가자에게 제공하지 않습니다.
+전체 요청·응답 예시와 검증 범위는 [WRITEUP.md](WRITEUP.md)와 수정된 Word 문서 [WRITEUP_v6.docx](WRITEUP_v6.docx)에 있습니다. 이 파일과 설정 파일은 참가자에게 제공하지 않습니다.
 
 ## 메인 ROOT 연계
 

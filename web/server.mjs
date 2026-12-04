@@ -3,7 +3,7 @@ import { readFileSync, existsSync, createReadStream, mkdirSync, statSync } from 
 import { resolve, dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, createHmac, scryptSync, timingSafeEqual } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, fork } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -49,14 +49,56 @@ const dbPath = resolve(process.env.DB_PATH || join(projectDir, 'data', 'challeng
 mkdirSync(dirname(dbPath), { recursive: true });
 const db = new DatabaseSync(dbPath);
 db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
-// Only fixed challenge data belongs in the deliberately injectable database.
-// Participant accounts, comments, and scores remain in the persistent database.
-const searchDb = new DatabaseSync(':memory:');
-searchDb.exec(`
-  CREATE TABLE search_index (probe TEXT PRIMARY KEY, glyph TEXT NOT NULL);
-  CREATE TABLE archive_tokens (item_id INTEGER PRIMARY KEY, label TEXT NOT NULL,
-    ciphertext TEXT NOT NULL);
-`);
+// The deliberately injectable search database lives in its own process
+// (web/search_worker.mjs). A statement that exceeds the time limit is stopped by
+// killing that process, so the board and judge stay responsive.
+const SEARCH_TIMEOUT_MS = Number(process.env.SEARCH_TIMEOUT_MS || 1500);
+const searchWaiters = new Map();
+let searchWorker = null;
+let searchSeq = 0;
+function startSearchWorker() {
+  const worker = fork(fileURLToPath(new URL('./search_worker.mjs', import.meta.url)), [],
+    { stdio: ['ignore', 'ignore', 'ignore', 'ipc'], execArgv: ['--no-warnings'] });
+  worker.on('message', message => {
+    const waiter = searchWaiters.get(message.id);
+    if (!waiter) return;
+    searchWaiters.delete(message.id);
+    clearTimeout(waiter.timer);
+    waiter.resolve(message);
+  });
+  worker.on('error', error => console.error(`search worker error: ${error.message}`));
+  worker.on('exit', () => {
+    if (searchWorker !== worker) return;
+    console.error('search worker exited; starting a new one');
+    failSearchWaiters();
+    startSearchWorker();
+  });
+  worker.send({ type: 'init', sqliFlag: flags.sqli });
+  worker.unref();
+  worker.channel?.unref();
+  searchWorker = worker;
+}
+function failSearchWaiters() {
+  for (const waiter of searchWaiters.values()) {
+    clearTimeout(waiter.timer);
+    waiter.resolve({ ok: false, timeout: true });
+  }
+  searchWaiters.clear();
+}
+function runSearch(q) {
+  return new Promise(resolve => {
+    const id = ++searchSeq;
+    const timer = setTimeout(() => {
+      console.error('search query exceeded the time limit; restarting the search worker');
+      const stuck = searchWorker;
+      failSearchWaiters();
+      startSearchWorker();
+      stuck.kill('SIGKILL');
+    }, SEARCH_TIMEOUT_MS);
+    searchWaiters.set(id, { resolve, timer });
+    searchWorker.send({ type: 'search', id, q });
+  });
+}
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -100,11 +142,14 @@ if (!db.prepare("PRAGMA table_info(users)").all().some(column => column.name ===
 // must never persist a board admin role or the reserved public ID 000.
 db.exec("UPDATE users SET role='user' WHERE role='admin' AND staff=0");
 function nextPublicUserId() {
-  const next = db.prepare(`SELECT COALESCE(MAX(CAST(public_id AS INTEGER)),0)+1 AS next
-    FROM users WHERE role='user' AND public_id GLOB '[0-9][0-9][0-9]'
-      AND CAST(public_id AS INTEGER)>0`).get().next;
-  if (next > 999) throw new Error('Public user ID space exhausted');
-  return String(next).padStart(3, '0');
+  // Smallest unused number, so IDs released by expired unactivated signups are reused.
+  const used = new Set(db.prepare("SELECT public_id FROM users WHERE role='user'").all()
+    .map(row => row.public_id));
+  for (let n = 1; n <= 999; n++) {
+    const id = String(n).padStart(3, '0');
+    if (!used.has(id)) return id;
+  }
+  return null;
 }
 for (const old of db.prepare("SELECT id FROM users WHERE role='user' AND public_id='000'").all())
   db.prepare('UPDATE users SET public_id=? WHERE id=?').run(nextPublicUserId(), old.id);
@@ -133,9 +178,14 @@ if (!db.prepare('SELECT id FROM posts WHERE id=1').get()) {
 }
 db.prepare('UPDATE posts SET body=? WHERE id=1').run(
   '관리자 전용 검수 글입니다. 사진 카탈로그의 출처를 확인한 뒤 내부 보관 기록에서 첨부파일 발급 경로를 찾으세요.');
-searchDb.prepare('INSERT OR IGNORE INTO search_index(probe,glyph) VALUES(?,?)').run('welcome', 'W');
-searchDb.prepare('INSERT OR REPLACE INTO archive_tokens(item_id,label,ciphertext) VALUES(1,?,?)')
-  .run('legacy archive marker', flags.sqli);
+db.prepare('UPDATE posts SET body=? WHERE id=2').run(
+  '레거시 게시판의 검색 미리보기는 결과를 한 글자씩 표시합니다. 댓글은 검수 담당자가 확인합니다. 일반 회원 번호는 001부터 자동으로 부여되며 000은 관리자용 예약 번호입니다.');
+db.prepare('UPDATE posts SET body=? WHERE id=3').run(
+  '입단 테스트 피드백을 남겨 주세요. 검수 계정이 새 댓글을 읽고 내부 디코더 목록(/api/admin/files)을 확인합니다. 회신 경로는 /api/collector입니다. JSON 본문의 recipient에 받을 아이디, data에 내용을 담아 POST하면 그 아이디의 수신함에 도착합니다. 회신은 댓글 작성자에게만 전달됩니다.');
+// Activation tokens live only in memory, so signups left unactivated by an
+// earlier process can never be completed. Remove them and release their IDs.
+db.exec('DELETE FROM users WHERE activated=0');
+startSearchWorker();
 const moderatorName = '__review_bot__';
 if (!db.prepare('SELECT id FROM users WHERE username=?').get(moderatorName)) {
   db.prepare('INSERT INTO users(username,password_hash,public_id,role,staff) VALUES(?,?,?,?,1)')
@@ -161,7 +211,26 @@ const botUser = db.prepare('SELECT * FROM users WHERE username=?').get(moderator
 // Session IDs stay outside the deliberately injectable challenge database.
 // Restarting the process invalidates all sessions and signed download links.
 const sessions = new Map();
+// Photo inspection grants are keyed by account so a re-login keeps them.
 const postViewGrants = new Set();
+// Unactivated signups: user id -> creation time. They expire so abandoned
+// attempts do not hold usernames and public IDs forever.
+const pendingSignups = new Map();
+const MAX_PENDING_SIGNUPS = 50;
+const PENDING_SIGNUP_TTL_MS = 15 * 60 * 1000;
+function dropPendingSessions(userId) {
+  for (const [sid, session] of sessions) {
+    if (session.user_id === userId && !session.active) sessions.delete(sid);
+  }
+}
+function purgeStalePending() {
+  for (const [userId, createdAt] of pendingSignups) {
+    if (Date.now() - createdAt < PENDING_SIGNUP_TTL_MS) continue;
+    pendingSignups.delete(userId);
+    dropPendingSessions(userId);
+    db.prepare('DELETE FROM users WHERE id=? AND activated=0').run(userId);
+  }
+}
 const inboxMessages = new Map();
 const moderationTickets = new Map();
 const moderationSessionByComment = new Map();
@@ -176,6 +245,14 @@ function deliverInbox(userId, content) {
 const imageFile = assetManifest.image_file ? resolve(assetsDir, assetManifest.image_file) : null;
 if (imageFile && !imageFile.startsWith(assetsDir + '\\') && !imageFile.startsWith(assetsDir + '/')) {
   throw new Error('Image path escapes assets directory');
+}
+// A Git LFS pointer stub must not be served as the photo: compare the size with the manifest.
+let photoReady = Boolean(imageFile && existsSync(imageFile));
+if (photoReady && Number.isSafeInteger(assetManifest.image_bytes)
+  && statSync(imageFile).size !== assetManifest.image_bytes) {
+  photoReady = false;
+  console.error(`Photo asset is ${statSync(imageFile).size} bytes but the manifest expects `
+    + `${assetManifest.image_bytes}. Run "git lfs pull". Photo download is disabled.`);
 }
 
 function json(res, status, value, headers = {}) {
@@ -285,6 +362,7 @@ async function moderateComment(commentId) {
     await new Promise((resolvePromise, reject) => {
       const proc = spawn(chromePath, ['--headless=new', '--no-first-run', '--no-default-browser-check',
         '--disable-gpu', '--disable-dev-shm-usage', '--disable-background-networking',
+        '--proxy-server=http://127.0.0.1:9', '--proxy-bypass-list=127.0.0.1',
         '--virtual-time-budget=6000', '--dump-dom', `--user-data-dir=${profile}`, url],
         { stdio: 'ignore', windowsHide: true });
       const timeout = setTimeout(() => { proc.kill(); reject(new Error('bot timeout')); }, 20_000);
@@ -339,14 +417,29 @@ async function board(req, res) {
     const b = await bodyJson(req);
     const username = String(b.username || '').trim();
     const password = String(b.password || '');
-    const publicId = nextPublicUserId();
     if (!/^[A-Za-z0-9_]{3,24}$/.test(username) || password.length < 8 || password.length > 100)
       return fail(res, 400, '아이디는 3~24자, 비밀번호는 8~100자로 입력하세요.');
-    if (db.prepare('SELECT id FROM users WHERE username=?').get(username))
-      return fail(res, 409, '이미 존재하는 아이디입니다.');
-    const result = db.prepare('INSERT INTO users(username,password_hash,public_id,role,activated) VALUES(?,?,?,?,0)')
-      .run(username, passwordHash(password), publicId, 'user');
-    const { activation } = setSession(res, Number(result.lastInsertRowid));
+    purgeStalePending();
+    const existing = db.prepare('SELECT id,public_id,activated FROM users WHERE username=?').get(username);
+    if (existing && existing.activated) return fail(res, 409, '이미 존재하는 아이디입니다.');
+    let userId; let publicId;
+    if (existing) {
+      // An unactivated username can be signed up again: keep its number, replace the
+      // password, and invalidate the activation tokens issued earlier.
+      db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(passwordHash(password), existing.id);
+      dropPendingSessions(existing.id);
+      userId = existing.id; publicId = existing.public_id;
+    } else {
+      if (pendingSignups.size >= MAX_PENDING_SIGNUPS)
+        return fail(res, 429, '가입 확인을 기다리는 계정이 너무 많습니다. 잠시 후 다시 시도하세요.');
+      publicId = nextPublicUserId();
+      if (!publicId) return fail(res, 503, '회원 번호를 더 배정할 수 없습니다. 운영자에게 문의하세요.');
+      const result = db.prepare('INSERT INTO users(username,password_hash,public_id,role,activated) VALUES(?,?,?,?,0)')
+        .run(username, passwordHash(password), publicId, 'user');
+      userId = Number(result.lastInsertRowid);
+    }
+    pendingSignups.set(userId, Date.now());
+    const { activation } = setSession(res, userId);
     // Legacy client only sends activation when the intercepted result is 1.
     // The account remains a normal user regardless of request parameters.
     const payload = { result: -1, activation,
@@ -363,6 +456,7 @@ async function board(req, res) {
     session.active = true;
     session.activation = null;
     db.prepare('UPDATE users SET activated=1 WHERE id=?').run(s.user_id);
+    pendingSignups.delete(s.user_id);
     return json(res, 200, { success: true, user: publicUser(s) });
   }
   if (path === '/api/login' && req.method === 'POST') {
@@ -378,7 +472,6 @@ async function board(req, res) {
     const s = cookieSession(req);
     if (s) {
       sessions.delete(s.session_id);
-      postViewGrants.delete(s.session_id);
       moderationOwnerBySid.delete(s.session_id);
     }
     res.setHeader('Set-Cookie', 'oops_session=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/');
@@ -405,7 +498,7 @@ async function board(req, res) {
     if (post.admin_only && !s.staff && claimedId !== '000')
       return json(res, 200, { result: -1, message: '이 글은 관리자만 조회할 수 있습니다.' });
     const bypassed = post.admin_only && !s.staff && claimedId === '000';
-    if (bypassed) postViewGrants.add(s.session_id);
+    if (bypassed) postViewGrants.add(s.user_id);
     const comments = db.prepare(`SELECT c.id,c.content,c.created_at,u.username AS author
       FROM comments c JOIN users u ON u.id=c.user_id
       WHERE c.post_id=? AND c.user_id=? ORDER BY c.id`).all(post.id, s.user_id);
@@ -445,17 +538,16 @@ async function board(req, res) {
     const s = participantSession(req, res); if (!s) return;
     const q = url.searchParams.get('q') || '';
     if (q.length > 1200) return fail(res, 400, '검색어가 너무 깁니다.');
-    try {
-      // Deliberate SQL injection: only one returned character is shown by the legacy preview.
-      const row = searchDb.prepare(`SELECT glyph FROM search_index WHERE probe = '${q}' LIMIT 1`).get();
-      const value = row?.glyph;
-      return json(res, 200, { success: true,
-        character: value == null ? null : (Array.from(String(value))[0] || null) });
-    } catch { return fail(res, 400, '검색 구문을 처리하지 못했습니다.'); }
+    // The injectable statement runs in web/search_worker.mjs under a time limit.
+    const found = await runSearch(q);
+    if (found.timeout) return fail(res, 503, '검색 시간이 초과되었습니다. 더 가벼운 검색어로 다시 시도하세요.');
+    if (!found.ok) return fail(res, 400, '검색 구문을 처리하지 못했습니다.');
+    return json(res, 200, { success: true,
+      character: found.value == null ? null : (Array.from(found.value)[0] || null) });
   }
   if (path === '/api/photo/inspect' && req.method === 'POST') {
     const s = participantSession(req, res); if (!s) return;
-    if (!postViewGrants.has(s.session_id))
+    if (!postViewGrants.has(s.user_id))
       return fail(res, 403, 'Admin Test 게시글 확인이 필요합니다.');
     const body = await bodyJson(req);
     const input = String(body.url || '');
@@ -493,7 +585,7 @@ async function board(req, res) {
   }
   if (path === photoLinkPath && req.method === 'GET') {
     const s = participantSession(req, res); if (!s) return;
-    if (!imageFile || !existsSync(imageFile)) return fail(res, 503, '사진 자산을 준비 중입니다.');
+    if (!photoReady) return fail(res, 503, '사진 자산을 준비 중입니다.');
     return json(res, 200, { success: true, download_url: downloadLink(s.session_id),
       expires_in_seconds: Math.ceil(downloadTtlMs / 1000) });
   }
@@ -504,7 +596,7 @@ async function board(req, res) {
     if (!Number.isSafeInteger(expires) || expires < Date.now() || expires > Date.now() + downloadTtlMs
       || !equalSecret(sig, signDownload(s.session_id, expires)))
       return fail(res, 403, '다운로드 링크가 만료되었거나 계정에 속하지 않습니다.');
-    if (!imageFile || !existsSync(imageFile)) return fail(res, 503, '사진 자산을 준비 중입니다.');
+    if (!photoReady) return fail(res, 503, '사진 자산을 준비 중입니다.');
     const stat = statSync(imageFile);
     res.writeHead(200, { 'Content-Type': extname(imageFile).toLowerCase() === '.png' ? 'image/png' : 'image/jpeg',
       'Content-Length': stat.size, 'Content-Disposition': `attachment; filename="${assetManifest.image_file}"`,

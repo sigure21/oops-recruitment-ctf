@@ -88,9 +88,9 @@ test('photo steganography artifact is complete and carveable', async t => {
   assert.equal(await sha256(image, manifest.vdi_offset), await sha256(originalVdi),
     'Carving from the VDI banner does not recreate the original disk');
 
-  await t.test('VDI header is accepted by qemu-img when installed', () => {
+  await t.test('VDI header is accepted by qemu-img when installed', subtest => {
     const result = spawnSync('qemu-img', ['info', '-f', 'vdi', originalVdi], { encoding: 'utf8' });
-    if (result.error?.code === 'ENOENT') return t.diagnostic('qemu-img unavailable; header/hash checks still passed');
+    if (result.error?.code === 'ENOENT') return subtest.skip('qemu-img unavailable; VDI format was not checked');
     assert.equal(result.status, 0, 'qemu-img rejected the carved VDI');
     assert.match(result.stdout, /file format: vdi/i);
   });

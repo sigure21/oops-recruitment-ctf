@@ -272,7 +272,9 @@ export function createUploadCsrf({
       pendingUploads.add(item.id);
       waitingReviews.push(item);
       startWaitingReviews();
-      json(res, 202, { success: true, review: 'queued' });
+      json(res, 202, { success: true, review: 'queued',
+        message: '검수 요청이 접수되었습니다. 검수 담당자는 미리보기를 연 뒤 승인 폼'
+          + '(POST /api/reviewer/release, 폼 필드 recipient=받을 아이디)으로 결과를 수신함에 보냅니다.' });
       return true;
     }
 
